@@ -143,6 +143,8 @@ Another source is chosen with `-source`, for example
 `echoip-geoupdate -source ipfire -dir data` and `echoip -ipfire data/location.db`.
 
 With `-interval 24h` it keeps checking, and skips files that have not changed.
+After every check it writes `.status.json` into the directory, with the source,
+the time of the check and, if the check failed, the error.
 It reads credentials from `MAXMIND_ACCOUNT_ID` and `GEOIP_LICENSE_KEY`,
 `IPINFO_TOKEN`, or `IP2LOCATION_TOKEN`.
 
