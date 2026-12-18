@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,5 +68,45 @@ func TestFetchAndInstall(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "db")); string(b) != "good" {
 		t.Errorf("installed file = %q", b)
+	}
+}
+
+// A network error names the URL without the token in its query string.
+func TestFetchRedactsTokenInNetworkErrors(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	u := srv.URL + "/db?token=secret"
+	srv.Close()
+	f := file{name: "db", urls: []string{u}, unpack: identity}
+	_, _, err := fetch(http.DefaultClient, t.TempDir(), f)
+	if err == nil {
+		t.Fatal("fetch from a closed server succeeded")
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("error leaks the token: %v", err)
+	}
+}
+
+func TestWriteStatus(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeStatus(dir, "dbip", errors.New("boom")); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, statusFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s status
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Source != "dbip" || s.Error != "boom" || time.Since(s.Checked) > time.Minute {
+		t.Errorf("status = %+v", s)
+	}
+	if err := writeStatus(dir, "dbip", nil); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = os.ReadFile(filepath.Join(dir, statusFile))
+	if strings.Contains(string(b), "error") {
+		t.Errorf("a successful check kept the old error: %s", b)
 	}
 }

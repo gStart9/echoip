@@ -264,6 +264,9 @@ func fetch(client *http.Client, dir string, f file) ([]byte, state, error) {
 		}
 		res, err := client.Do(req)
 		if err != nil {
+			if ue, ok := err.(*url.Error); ok {
+				ue.URL = redact(ue.URL)
+			}
 			lastErr = err
 			continue
 		}
@@ -325,6 +328,42 @@ func install(dir string, f file, data []byte, s state) error {
 	return os.WriteFile(statePath(dir, f.name), b, 0o644)
 }
 
+// status records the outcome of the latest check, for a supervisor to show.
+type status struct {
+	Source  string    `json:"source"`
+	Checked time.Time `json:"checked"`
+	Error   string    `json:"error,omitempty"`
+}
+
+const statusFile = ".status.json"
+
+func writeStatus(dir, source string, checkErr error) error {
+	s := status{Source: source, Checked: time.Now().UTC()}
+	if checkErr != nil {
+		s.Error = checkErr.Error()
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, statusFile+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, statusFile))
+}
+
 func update(client *http.Client, source, dir string) error {
 	files, err := sourceFiles(source, time.Now().UTC())
 	if err != nil {
@@ -374,6 +413,9 @@ Credentials come from the environment:
 	client := &http.Client{Timeout: 10 * time.Minute}
 	for {
 		err := update(client, *source, *dir)
+		if werr := writeStatus(*dir, *source, err); werr != nil {
+			log.Print(werr)
+		}
 		if *interval == 0 {
 			if err != nil {
 				log.Fatal(err)
